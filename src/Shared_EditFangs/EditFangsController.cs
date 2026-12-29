@@ -21,7 +21,7 @@ namespace EditFangs
         public FangData fangData = new FangData();
         private int[] tips = new int[2];
         private int[] rotp = new int[2];
-        private int headID = 1;
+        private int headID = -1;
 
         protected override void Start()
         {
@@ -31,39 +31,68 @@ namespace EditFangs
 
         internal void registerFangs()
         {
+            if (ChaControl == null || ChaControl.fileFace == null) return;
+
             GameObject fangs = GetFangsObj();
-            Mesh mesh = fangs?.GetComponentInChildren<SkinnedMeshRenderer>()?.sharedMesh;
+            SkinnedMeshRenderer smr = fangs != null ? fangs.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+            Mesh mesh = smr != null ? smr.sharedMesh : null;
             if (mesh == null) return;
-            float lowestY = 100;
-            List<int> tipI = new List<int>();
-            if (ChaControl.fileFace.headId != headID)
+
+            Vector3[] vertices = mesh.vertices;
+            Vector3[] normals = mesh.normals;
+            if (vertices == null || normals == null || vertices.Length != 42 || normals.Length != 42)
             {
-                headID = ChaControl.fileFace.headId;
-                for (int i = 0; i < mesh.vertices.Length; i++)
+                registered = false;
+                headID = -1;
+                return;
+            }
+
+            int currentHeadId = ChaControl.fileFace.headId;
+            if (currentHeadId != headID || !registered)
+            {
+                float lowestY = 100;
+                List<int> tipI = new List<int>();
+                int rotp0 = 0;
+                int rotp1 = 0;
+
+                for (int i = 0; i < vertices.Length; i++)
                 {
-                    fangsBaseVertices[i] = new Vector3(mesh.vertices[i].x, mesh.vertices[i].y, mesh.vertices[i].z);
-                    fangsBaseNormals[i] = new Vector3(mesh.normals[i].x, mesh.normals[i].y, mesh.normals[i].z);
-                    if (mesh.vertices[i].y < lowestY) lowestY = mesh.vertices[i].y;
+                    if (vertices[i].y < lowestY) lowestY = vertices[i].y;
                 }
-                for (int i = 0; i < mesh.vertices.Length; i++)
+                for (int i = 0; i < vertices.Length; i++)
                 {
-                    if (mesh.vertices[i].y == lowestY) tipI.Add(i);
-                    if (mesh.vertices[i] == new Vector3(-0.007559223f, 0.01637148f, 0.08396365f)) rotp[0] = i;
-                    if (mesh.vertices[i] == new Vector3(0.007559223f, 0.01637148f, 0.08396365f)) rotp[1] = i;
+                    if (vertices[i].y == lowestY) tipI.Add(i);
+                    if (vertices[i] == new Vector3(-0.007559223f, 0.01637148f, 0.08396365f)) rotp0 = i;
+                    if (vertices[i] == new Vector3(0.007559223f, 0.01637148f, 0.08396365f)) rotp1 = i;
                 }
-                if (tips.Length == 2)
+
+                if (tipI.Count >= 2)
                 {
+                    for (int i = 0; i < 42; i++)
+                    {
+                        fangsBaseVertices[i] = vertices[i];
+                        fangsBaseNormals[i] = normals[i];
+                    }
+                    rotp[0] = rotp0;
+                    rotp[1] = rotp1;
                     tips[0] = tipI[0];
                     tips[1] = tipI[1];
+                    headID = currentHeadId;
                 }
-                else return;
+                else
+                {
+                    registered = false;
+                    headID = -1;
+                    return;
+                }
             }
+
             registered = true;
         }
 
         protected override void OnCardBeingSaved(GameMode currentGameMode)
         {
-            if (fangData.IsDefault())
+            if (fangData == null || fangData.IsDefault())
             {
                 SetExtendedData(null);
             }
@@ -73,7 +102,7 @@ namespace EditFangs
 
                 data.data.Add("fangData", MessagePackSerializer.Serialize<FangData>(fangData));
 
-                Logger.LogDebug($"Saving extended data for {ChaControl.chaFile.parameter.fullname}: ({fangData.scaleL} | {fangData.spacingL} | {fangData.scaleR} | {fangData.spacingR})");
+                Logger.LogDebug($"Saving extended data for {(ChaControl != null && ChaControl.chaFile != null && ChaControl.chaFile.parameter != null ? ChaControl.chaFile.parameter.fullname : string.Empty)}: ({fangData.scaleL} | {fangData.spacingL} | {fangData.scaleR} | {fangData.spacingR})");
 
                 SetExtendedData(data);
             }
@@ -81,6 +110,8 @@ namespace EditFangs
 
         protected override void OnReload(GameMode currentGameMode, Boolean maintainState)
         {
+            if (fangData == null) fangData = new FangData();
+
             var data = GetExtendedData();
             if (data == null)
             {
@@ -89,25 +120,32 @@ namespace EditFangs
             }
 
             GameObject fangs = GetFangsObj();
-            Mesh mesh = fangs?.GetComponentInChildren<SkinnedMeshRenderer>()?.sharedMesh;
+            SkinnedMeshRenderer smr = fangs != null ? fangs.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+            Mesh mesh = smr != null ? smr.sharedMesh : null;
 
             if (mesh == null)
             {
-                Logger.LogDebug($"Failed to load extended data for {ChaControl.chaFile.parameter.fullname} - mesh not found");
+                Logger.LogDebug($"Failed to load extended data for {(ChaControl != null && ChaControl.chaFile != null && ChaControl.chaFile.parameter != null ? ChaControl.chaFile.parameter.fullname : string.Empty)} - mesh not found");
                 return;
             }
 
-            Logger.LogDebug($"Loading extended data for {ChaControl.chaFile.parameter.fullname}");
+            registerFangs();
+
+            Logger.LogDebug($"Loading extended data for {(ChaControl != null && ChaControl.chaFile != null && ChaControl.chaFile.parameter != null ? ChaControl.chaFile.parameter.fullname : string.Empty)}");
 
             // clone the loaded mesh to make sure that it's mesh is not shared with other characters
-            fangs.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh = (Mesh)Instantiate(fangs.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh);
+            smr.sharedMesh = (Mesh)Instantiate(mesh);
 
-            if (data.data.TryGetValue("fangData", out var fangDataSerialised) && fangDataSerialised != null)
+            if (data.data != null && data.data.TryGetValue("fangData", out var fangDataSerialised) && fangDataSerialised is byte[] fangBytes)
             {
-                fangData = MessagePackSerializer.Deserialize<FangData>((byte[])fangDataSerialised) ?? fangData;
+                fangData = MessagePackSerializer.Deserialize<FangData>(fangBytes) ?? fangData;
+            }
+            else
+            {
+                fangData.Reset();
             }
 
-            StartCoroutine(fixFangAdjustmentCo());
+            if (isActiveAndEnabled) StartCoroutine(fixFangAdjustmentCo());
         }
 
         /// <summary>
@@ -123,13 +161,16 @@ namespace EditFangs
             if (!registered) return;
 
             GameObject fangs = GetFangsObj();
-            Mesh mesh = fangs?.GetComponentInChildren<SkinnedMeshRenderer>()?.sharedMesh;
+            SkinnedMeshRenderer smr = fangs != null ? fangs.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+            Mesh mesh = smr != null ? smr.sharedMesh : null;
             if (mesh == null) return;
-            if (mesh.vertexCount != 42) return;
+
+            Vector3[] meshVertices = mesh.vertices;
+            if (meshVertices == null || meshVertices.Length != 42) return;
 
             if (KoikatuAPI.GetCurrentGameMode() != GameMode.Maker) //dont spam the log to hard
             {
-                Logger.LogDebug($"adjusting {ChaControl.chaFile.parameter.fullname}: ({scaleL} | {spacingL} | {scaleR} | {spacingR})");
+                Logger.LogDebug($"adjusting {(ChaControl != null && ChaControl.chaFile != null && ChaControl.chaFile.parameter != null ? ChaControl.chaFile.parameter.fullname : string.Empty)}: ({scaleL} | {spacingL} | {scaleR} | {spacingR})");
             }
 
             var vertices = new Vector3[42];
@@ -140,17 +181,17 @@ namespace EditFangs
             float spacingModR = (float)Math.Cos(spacingR * Math.PI / 2) * (float)((spacingR <= 1f) ? 1 : 2.3);
 
             // point around which the left fang rotates
-            Vector3 rotationPointL = mesh.vertices[rotp[0]] * 0.99f;
+            Vector3 rotationPointL = meshVertices[rotp[0]] * 0.99f;
             // left rotation
             Quaternion rotateL = Quaternion.Euler(0, spacingModL * 30, 0);
 
             // point around which the rigth fang rotates
-            Vector3 rotationPointR = mesh.vertices[rotp[1]] * 0.99f;
+            Vector3 rotationPointR = meshVertices[rotp[1]] * 0.99f;
             // right rotation
             Quaternion rotateR = Quaternion.Euler(0, spacingModR * -30, 0);
 
             // calculation
-            for (int i = 0; i < mesh.vertices.Length; i++)
+            for (int i = 0; i < meshVertices.Length; i++)
             {
                 normals[i] = new Vector3(fangsBaseNormals[i].x, fangsBaseNormals[i].y, fangsBaseNormals[i].z);
                 if (i >= 21) // right fang
@@ -193,7 +234,7 @@ namespace EditFangs
 
             mesh.vertices = vertices;
             mesh.normals = normals;
-            fangs.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh = mesh;
+            smr.sharedMesh = mesh;
 
             // set fangData
             fangData.scaleL = scaleL;
@@ -212,6 +253,7 @@ namespace EditFangs
         /// <param name="readjust">Whenever the fang should be adjusted twice (fixes glitchy rotation)</param>
         public void adjustFang(FangData newFangData, bool readjust = false)
         {
+            if (newFangData == null) return;
             adjustFang(newFangData.scaleL, newFangData.spacingL, newFangData.scaleR, newFangData.spacingR, readjust);
         }
 
@@ -221,6 +263,7 @@ namespace EditFangs
             yield return CoroutineUtils.WaitForEndOfFrame;
             // Brute force needed to make the algorithm convene on a point after a major value change
             // todo fix the algorithm instead?
+            if (!registered) registerFangs();
             adjustFang(fangData, true);
             adjustFang(fangData, true);
             adjustFang(fangData, true);
@@ -235,8 +278,9 @@ namespace EditFangs
 
         private GameObject GetFangsObj()
         {
-            var fangs = ChaControl.objHead?.transform.Find("N_tonn_face/N_cf_haed/cf_O_canine")?.gameObject;
-            return fangs;
+            if (ChaControl == null || ChaControl.objHead == null) return null;
+            Transform fangsTransform = ChaControl.objHead.transform.Find("N_tonn_face/N_cf_haed/cf_O_canine");
+            return fangsTransform != null ? fangsTransform.gameObject : null;
         }
     }
 }

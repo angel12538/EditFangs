@@ -58,12 +58,16 @@ namespace EditFangs
                  controller => controller.fangData.spacingR, 
                  (controller, value) => controller.adjustFang(controller.fangData.scaleL, controller.fangData.spacingL, controller.fangData.scaleR, value, true));
 
-            Singleton<ChaCustom.CustomBase>.Instance.actUpdateCvsMouth += registerFangs;
+            var customBase = Singleton<ChaCustom.CustomBase>.Instance;
+            if (customBase != null) customBase.actUpdateCvsMouth += registerFangs;
         }
 
         private static void registerFangs()
         {
-            MakerAPI.GetCharacterControl().GetComponent<EditFangsController>().registerFangs();
+            var chaControl = MakerAPI.GetCharacterControl();
+            if (chaControl == null) return;
+            var controller = chaControl.GetComponent<EditFangsController>();
+            if (controller != null) controller.registerFangs();
         }
     }
 }
